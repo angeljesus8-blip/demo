@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Demo</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #000;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    font-family: 'Segoe UI', sans-serif;
+  }
+  .container {
+    text-align: center;
+    color: #fff;
+  }
+  .logo {
+    font-size: 13px;
+    letter-spacing: 4px;
+    color: #aaa;
+    margin-bottom: 40px;
+    text-transform: uppercase;
+  }
+  .dots {
+    display: flex;
+    justify-content: center;
+    gap: 16px;
+    margin-bottom: 40px;
+  }
+  .dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid #fff;
+    background: transparent;
+    transition: background 0.2s;
+  }
+  .dot.filled { background: #fff; }
+  .keypad {
+    display: grid;
+    grid-template-columns: repeat(3, 72px);
+    gap: 16px;
+    justify-content: center;
+  }
+  .key {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    border: none;
+    background: #1a1a1a;
+    color: #fff;
+    font-size: 22px;
+    cursor: pointer;
+    transition: background 0.15s;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .key:active { background: #333; }
+  .key .sub { font-size: 9px; letter-spacing: 1px; color: #888; margin-top: 2px; }
+  .key.empty { background: transparent; cursor: default; }
+  .key.del { font-size: 16px; }
+  .error {
+    color: #ff4444;
+    font-size: 13px;
+    margin-top: 20px;
+    height: 20px;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .error.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="logo">Demo</div>
+  <div class="dots">
+    <div class="dot" id="d0"></div>
+    <div class="dot" id="d1"></div>
+    <div class="dot" id="d2"></div>
+    <div class="dot" id="d3"></div>
+  </div>
+  <div class="keypad">
+    <button class="key" onclick="press('1')">1</button>
+    <button class="key" onclick="press('2')">2<span class="sub">ABC</span></button>
+    <button class="key" onclick="press('3')">3<span class="sub">DEF</span></button>
+    <button class="key" onclick="press('4')">4<span class="sub">GHI</span></button>
+    <button class="key" onclick="press('5')">5<span class="sub">JKL</span></button>
+    <button class="key" onclick="press('6')">6<span class="sub">MNO</span></button>
+    <button class="key" onclick="press('7')">7<span class="sub">PQRS</span></button>
+    <button class="key" onclick="press('8')">8<span class="sub">TUV</span></button>
+    <button class="key" onclick="press('9')">9<span class="sub">WXYZ</span></button>
+    <button class="key empty"></button>
+    <button class="key" onclick="press('0')">0</button>
+    <button class="key del" onclick="del()">⌫</button>
+  </div>
+  <div class="error" id="error">PIN incorrecto</div>
+</div>
+<script>
+  const PIN = '2025';
+  let input = '';
+
+  function press(n) {
+    if (input.length >= 4) return;
+    input += n;
+    update();
+    if (input.length === 4) check();
+  }
+
+  function del() {
+    input = input.slice(0, -1);
+    update();
+  }
+
+  function update() {
+    for (let i = 0; i < 4; i++) {
+      document.getElementById('d' + i).classList.toggle('filled', i < input.length);
+    }
+  }
+
+  function check() {
+    if (input === PIN) {
+      sessionStorage.setItem('auth', '1');
+      window.location.href = 'page.html';
+    } else {
+      document.getElementById('error').classList.add('show');
+      setTimeout(() => {
+        input = '';
+        update();
+        document.getElementById('error').classList.remove('show');
+      }, 800);
+    }
+  }
+</script>
+</body>
+</html>

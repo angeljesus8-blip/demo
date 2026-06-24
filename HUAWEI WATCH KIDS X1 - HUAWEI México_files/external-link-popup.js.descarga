@@ -1,0 +1,166 @@
+// 组件范围: hero-carousel-component, hero-static-component, rich-text-component,header和footer部分内容, html-text-component
+//          MKT-PLP-Banner-Highlights, Carousel-V5 MKT-PLP-Body-Associated Product Nav-V5, MKT-PLP-Body-Service Benefits-V5
+var externalLinkPopupForComponentClass =
+    '.h01-hero-product-carousel a,.h13-sub-banner a,.rich-text-component a,.n04-platform-selection a,.usp-list a, .footer-links a, .html-text-component a, .plp-banner-highlights-carousel-v5-app a, .plp-service-benefit-v5-app a, .plp-associated-product-v5-app a, .handle-external-links a';
+
+var CONTENT_DAM_PATH = '/dam/content/dam/';
+var HTTP_REG = /^http:/i;
+var HTTPS_REG = /^https:/i;
+$(document).ready(function () {
+  // 首页外联弹窗开关已开启，且属于弹窗范围时
+    var externalLinkPopupFlag = typeof enableExternalLinkPopup !== "undefined"?enableExternalLinkPopup:false;
+    if (externalLinkPopupFlag && isExternalLinkPopupRange()) {
+    // A 标签添加点击后弹窗处理操作
+    handleAElementClick(externalLinkPopupForComponentClass);
+  }
+});
+
+// a 标签点击后添加处理弹窗时间
+function handleAElementClick($componentsClass) {
+    $($componentsClass).on('click', function (e) {
+        let _this = $(this);
+        if(!_this.attr('href') && _this.attr('href') !== '0') return;
+        e.preventDefault();
+
+        let href = _this.attr('href').replace(/[\r\n\t\v]/g, '').replace(/<\/?[^>]*>/g, '') || '';
+
+        let $target = $(e.target);
+        // 过滤空链接，以及购买按钮逻辑, 以及购买按钮出现冒泡情况
+        if (href === '' || _this.hasClass('global-buy-button') || (e.target != e.currentTarget && $target.hasClass('global-buy-button'))) {
+            return;
+        }
+
+        // 过滤资源路径链接，以及js相关操作
+        if ((href.indexOf(CONTENT_DAM_PATH) === 0 && href.indexOf('.pdf') < 0 && href.indexOf('.PDF') < 0)  || href.indexOf('javascript') > -1) {
+            return;
+        }
+
+        let targetType = _this.attr('target') || '_self';
+
+        // 过滤掉锚点定位功能处理
+        if (href.startsWith('#')) {
+            window.open(href, targetType);
+        } else {
+            // 链接处理
+            handleExternalLink(href, targetType);
+        }
+    });
+}
+
+// 外联弹窗处理事件
+function handleExternalLink(href, targetType) {
+  // 是否需要显示弹窗
+  if (isNeedExternalLinkPopupForValue(href)) {
+    buildExternalLinkPopup(href, targetType);
+  } else {
+    window.open(href, targetType);
+  }
+}
+
+// 显示外联弹窗
+function buildExternalLinkPopup(href, targetType) {
+  var $popupLink = $('.disclaimer-popup-component .disclaimer-popup-link');
+  $popupLink.html(href);
+  $('.disclaimer-popup-component').show();
+  $('html,body').css({ overflow: 'hidden' });
+  $('.disclaimer-popup-component .disclaimer-popup-continue-btn').off('click').on('click', function () {
+    $('.disclaimer-popup-component').hide();
+    $('html,body').css({ overflow: 'initial' });
+    window.open(href, targetType);
+  });
+}
+
+// close btn 点击事件处理
+$('.disclaimer-popup-component .close-svg, .disclaimer-popup-component .disclaimer-popup-cancel-btn').on(
+  'click',
+  function () {
+    $('.disclaimer-popup-component').hide();
+    $('html,body').css({ overflow: 'initial' });
+  }
+);
+
+// 点击链接
+$('.disclaimer-popup-component .disclaimer-popup-content .disclaimer-popup-link').on(
+  'click',
+  function () {
+    if($(this).text() && $(this).text() !== '') {
+       window.open($(this).text(), "_blank");
+    }
+  }
+);
+
+// 判断link的值是否需要显示弹窗
+function isNeedExternalLinkPopupForValue(link) {
+  // 只针对第三方跳转
+  if (HTTP_REG.test(link) || HTTPS_REG.test(link)) {
+
+       var value = '';
+       if (link.indexOf('@') == -1) {
+           var aDom = document.createElement('a');
+           aDom.href = link;
+           value = aDom.hostname;
+       } else {
+           var domain = link.split('/');
+           if (domain[2]) {
+             value = domain[2];
+             var str = value.replaceAll('\\\\', '/').replaceAll('#', '/').replaceAll('@', '/').split('/');
+             if (str.length > 1) {
+                 // 如果域名中含有@。则是@后面的域名生效，如果是‘\\’则是‘\\’前面的内容生效
+                 value = domain[2].indexOf('\\\\') != -1 || domain[2].indexOf('#') != -1 ? str[0]:str[str.length - 1];
+                 if (domain[2].indexOf('\\\\') != -1 && domain[2].indexOf('@') != -1 && domain[2].indexOf('\\\\') > domain[2].indexOf('@')) {
+                     var temp = domain[2].substring(0, domain[2].indexOf('\\\\')).split('@');
+                     value = temp[temp.length - 1];
+                 }
+             }
+           }
+        }
+      if (value != undefined && value != '' && !isDomainInExternalWhitelist(value)) {
+        return true;
+      }
+
+  }
+  return false;
+}
+
+// 校验域名是否在白名单内
+function isDomainInExternalWhitelist(domain) {
+    if (!externalLinkWhitelist || externalLinkWhitelist.length == 0) {
+        return false;
+    }
+    for (var index = 0; index < externalLinkWhitelist.length; index++) {
+        var whiteLink = externalLinkWhitelist[index];
+        if (domain == whiteLink) {
+            return true;
+        }
+
+        if (domain.indexOf(whiteLink) != -1) {
+            var urlTmp = domain.substring(0, domain.length - whiteLink.length);
+            //验证字符是否合法，以及过滤掉invalidhuawei.com域名
+            var regularExpression = /^[A-Za-z0-9\.-]+\.$/i;
+            if (regularExpression.test(urlTmp)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// 是否属于弹窗显示范围 (页面加组件级别)
+function isExternalLinkPopupRange() {
+  if (isAvailablePage() && $(externalLinkPopupForComponentClass)) {
+    return true;
+  }
+  return false;
+}
+
+// 页面级别
+function isAvailablePage() {
+  // 针对首页，产品列表页，新闻页，以及产品子页(产品子页需单独判断), 缺少头尾的特殊页
+  var availablePageType = ['homepage', 'product-listing', 'press', 'product-detail', 'blank-page'];
+  var pageType = window.digitalData.page.category.pageType || '';
+
+  if (availablePageType.indexOf(pageType) != -1 || pageType.indexOf('product-detail_') != -1) {
+    return true;
+  }
+  return false;
+}

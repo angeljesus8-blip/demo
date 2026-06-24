@@ -1,0 +1,1304 @@
+(function() {
+    'use strict'
+    const html = document.documentElement
+    const main = document.getElementById('dora-base')
+    const portrait = window.matchMedia('(max-aspect-ratio: 11/10)')
+    const portraitTablet = window.matchMedia('(max-aspect-ratio: 11/10) and (min-aspect-ratio: 7/10)')
+    const portraitTabletH = window.matchMedia('(min-aspect-ratio: 11/10) and (min-aspect-ratio: 7/10) and (max-width: 1200px)')
+    const minPc = window.matchMedia('(max-width: 1400px) and (min-aspect-ratio: 11/10)')
+    let isMinPc = minPc.matches
+    let isPortrait = portrait.matches
+    let isPortraitTablet = portraitTablet.matches
+    let isPortraitTabletH = portraitTabletH.matches
+    let windowWidth = window.innerWidth
+    let windowHeight = window.innerHeight
+    let pageWidth = document.body.clientWidth
+    let globalScrollbarWidth = windowWidth - pageWidth
+    html.style.setProperty('--modal-scrollbar-buffer', globalScrollbarWidth + 'px')
+
+    const controller = new ScrollMagic.Controller()
+    gsap.defaults({duration: 1})
+    // if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
+    if ('scrollRestoration' in history) history.scrollRestoration = 'auto'
+
+    const Browser = (() => {
+        const ua = navigator.userAgent.toLowerCase()
+        return {
+            isUC: ua.indexOf('ucbrowser') !== -1,
+            isWeChat: ua.indexOf('micromessenger') !== -1,
+            isSafari: /safari/.test(ua) && /applewebkit/.test(ua) && !/chrome/.test(ua) && !/crios/.test(ua),
+            isMAC: /macintosh|mac os x/i.test(navigator.userAgent) && !window.MSStream,
+            isAndroid: ua.indexOf("Android") > -1 || ua.indexOf("Adr") > -1 || ua.indexOf("Phone") > -1 || ua.indexOf("Tablet") > -1,
+            isIos: !!ua.match(/\(i[^;]+;( U;)? CPU.+Mac OS X/),
+        }
+    })()
+    Browser.isUC && main.classList.add('browser-uc')
+    Browser.isSafari && main.classList.add('browser-safari')
+
+    const Support = (() => {
+        const canvas = document.createElement('canvas')
+        return {
+            webp: canvas.getContext && canvas.getContext('2d') ? canvas.toDataURL('image/webp').includes('data:image/webp') : false,
+            inlineVideo: !(Browser.isUC || Browser.isWeChat)
+        }
+    })()
+    Object.assign(HTMLVideoElement.prototype, {
+        safeAction(action) {
+            if (!Support.inlineVideo && !this.controls) return
+ 
+            const execute = () => {
+                const result = this[action]()
+                if (result && result.catch) result.catch(() => {})
+            }
+ 
+            if (this.readyState >= 3) {
+                execute()
+            } else {
+                this.addEventListener('canplay', execute, {once: true})
+            }
+        },
+        safePlay() {
+            this.safeAction('play')
+        },
+        safePause() {
+            this.safeAction('pause')
+        },
+    })
+    const U = {
+        rpx(lg, xs = lg) {
+            let px = lg === xs ? lg : (isPortrait ? xs : lg)
+            return px / (isPortrait ? 720 : 1920) * windowWidth
+        },
+        lerp(start, stop, amt) {
+            return (1 - amt) * start + amt * stop
+        },
+        addClass(element, classname) {
+            return () => {
+                element.classList.add(classname)
+            }
+        },
+        removeClass(element, classname) {
+            return () => {
+                element.classList.remove(classname)
+            }
+        },
+        videoAction(video, action) {
+            if (!Support.inlineVideo && !video.controls) return
+            const actionPromise = video[action]()
+            if (actionPromise !== undefined) actionPromise.then(() => {}).catch(() => {})
+        },
+        outCube(n) {
+            return --n * n * n + 1
+        },
+        getTop(target) {
+            let top = 0
+            while (target.offsetParent) {
+                top += target.offsetTop
+                target = target.offsetParent
+            }
+            return top
+        },
+        smoothScrollTo(target, offset = 0, duration = 800, callback = () => {}) {
+            let startTime
+            const startY = window.scrollY || document.documentElement.scrollTop
+            const onScroll = timestamp => {
+                startTime = startTime || timestamp
+                const elapsed = timestamp - startTime
+                const progress = Math.min(elapsed / duration, 1)
+                const targetY = typeof target === 'number' ? target : U.getTop(target) - offset
+                const distance = targetY - startY
+                const scrollPos = startY + distance * U.outCube(progress)
+                window.scrollTo(0, scrollPos)
+                elapsed < duration ? requestAnimationFrame(onScroll) : callback()
+            }
+            requestAnimationFrame(onScroll)
+        },
+        
+    }
+
+    const InlineMedia = {
+        videos: main.querySelectorAll('.inline-video'),
+        init() {
+            if (!Support.inlineVideo) main.classList.add('no-inline-video')
+            this.videos.forEach(video => {
+                const options = this.getOptions(video)
+                if (options.disableXS && isPortrait || options.disableLG && !isPortrait) return
+
+                const sources = this.getSources(video, options)
+                this.initVideo(video, options, sources)
+            })
+        },
+        getOptions(video) {
+            const options = (video.dataset.options || '').split(',').map((option => option.trim()))
+            return {
+                hasPreload: options.includes('preload'),
+                hasAutoplay: options.includes('autoplay'),
+                supportsXS: options.includes('supports-xs'),
+                supportsMD: options.includes('supports-md'),
+                disableXS: options.includes('disable-xs'),
+                disableLG: options.includes('disable-lg'),
+                disablePoster: options.includes('disable-poster'),
+                disableThumb: options.includes('disable-thumb'),
+                disableStartFrame: options.includes('disable-start-frame'),
+                disableFallbackFrame: options.includes('disable-fallback-frame'),
+                watchState: options.includes('watch-state'),
+                hasPlayPauseButton: options.includes('play-pause-button'),
+                hasEnterReplay: options.includes('enter-replay'),
+                hasTriggerPlay: options.includes('trigger-play'),
+                videoExtension: video.dataset.videoExtension || 'mp4',
+                posterExtension: video.dataset.posterExtension || 'jpg',
+                fallbackFrameExtension: video.dataset.fallbackFrameExtension || 'jpg',
+                hasControls: video.controls,
+                loadRootMargin: video.dataset.loadRootMargin || `1500px ${Math.min(1000, window.innerWidth * 2)}px`,
+                playRootMargin: video.dataset.playRootMargin || video.loop ? '100px 0px' : '0px',
+                playThreshold: video.loop ? 0 : parseFloat(video.dataset.playThreshold) || 0.8
+            }
+        },
+        getSources(video, options) {
+            const basePath = video.dataset.basePath
+            const viewportName = isPortrait ? (isPortraitTablet && options.supportsMD ? '-md' : (options.supportsXS ? '-xs' : '')) : ''
+            const fullPath = basePath + viewportName
+            const startFrameName = `${fullPath}-poster`
+            return {
+                video: `${fullPath}.${options.videoExtension}`,
+                startFrame: `${startFrameName}.${options.posterExtension}`,
+                startFrameThumb: `${startFrameName}-thumb.${options.posterExtension}`,
+                fallbackFrame: `${fullPath}.${options.fallbackFrameExtension}`,
+                fallbackFrameThumb: `${fullPath}-thumb.${options.fallbackFrameExtension}`,
+            }
+        },
+        onObserve(trigger, rootMargin, threshold, callback, hasEnterReplay = false) {
+            const observer = new IntersectionObserver(entries => {
+                entries.forEach(entry => {
+                    if (!entry.isIntersecting) return
+                    callback()
+                    !hasEnterReplay && observer.disconnect()
+                })
+            }, {rootMargin, threshold})
+            observer.observe(trigger)
+        },
+        onLoadThumb(video, options, sources) {
+            if (options.disablePoster || options.disableThumb) return
+            if (Support.inlineVideo || options.hasControls) {
+                if (options.disableStartFrame) return
+                video.poster = sources.startFrameThumb
+            } else {
+                if (options.disableFallbackFrame) return
+                video.poster = sources.fallbackFrameThumb
+            }
+        },
+        onLoadPoster(video, options, sources) {
+            if (options.disablePoster || Support.inlineVideo && options.disableStartFrame || options.hasControls && options.disableStartFrame || !Support.inlineVideo && options.disableFallbackFrame) return
+            const poster = Support.inlineVideo ? sources.startFrame : options.hasControls ? sources.startFrame : sources.fallbackFrame
+            const image = new Image()
+            image.onload = () => {
+                video.classList.add('lazyloaded')
+                video.poster = poster
+            }
+            image.src = poster
+        },
+        onLoadVideo(video, options, sources) {
+            if (!Support.inlineVideo && !options.hasControls) return
+            video.src = sources.video
+            video.load()
+            video.addEventListener('canplay', () => {
+                video.parentElement.classList.add('loaded')
+                video.classList.add('lazyloaded')
+            }, {once: true})
+        },
+        watchPlaybackState(video, options) {
+            if (!options.watchState && !options.hasPlayPauseButton) return
+            ['play', 'pause', 'ended'].forEach(event => {
+                video.addEventListener(event, () => {
+                    const container = video.parentElement
+                    container.classList.remove('playing', 'paused', 'ended')
+                    if (video.ended) {
+                        container.classList.add('ended')
+                    } else {
+                        container.classList.add(video.paused ? 'paused' : 'playing')
+                    }
+                })
+            })
+        },
+        handlePlayPauseButton(video, options) {
+            if (!options.hasPlayPauseButton) return
+            const container = video.closest('.video-container')
+            const playPauseButton = container.querySelector('.play-pause-button')
+            const replayOnly = playPauseButton.classList.contains('replay-button')
+            playPauseButton.addEventListener('click', event => {
+                event.preventDefault()
+                event.stopPropagation()
+                if (replayOnly) {
+                    video.currentTime = 0
+                    U.videoAction(video, 'play')
+                    return
+                }
+                if (video.paused || video.ended) {
+                    if (video.ended) video.currentTime = 0
+                    U.videoAction(video, 'play')
+                } else {
+                    U.videoAction(video, 'pause')
+                }
+            })
+        },
+        onLoad(video, options, sources) {
+            this.onLoadPoster(video, options, sources)
+            this.onLoadVideo(video, options, sources)
+            this.watchPlaybackState(video, options)
+            this.handlePlayPauseButton(video, options)
+        },
+        onPlay(video, options) {
+            if (!Support.inlineVideo || !options.hasAutoplay) return
+            this.onObserve(video, options.playRootMargin, options.playThreshold, () => U.videoAction(video, 'play'), options.hasEnterReplay)
+        },
+        initVideo(video, options, sources) {
+            this.onLoadThumb(video, options, sources)
+            if (options.hasPreload) {
+                this.onLoad(video, options, sources)
+            } else {
+                this.onObserve(video, options.loadRootMargin, 0, () => this.onLoad(video, options, sources))
+            }
+            this.onPlay(video, options)
+        },
+    }
+    function canvasElement(canvas,logicWidth,logicHeight) {
+        let dpr = window.devicePixelRatio ? window.devicePixelRatio : window.screen.deviceXDPI / window.screen.logicalXDPI || 1;
+        if (dpr < 2) dpr = 2;
+        canvas.width = logicWidth * dpr;
+        canvas.height = logicHeight * dpr;
+        let ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        ctx.lineWidth = 2;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        return ctx;
+    }
+  
+    function loadSequenceImg(frameSrc, frameCount) {
+        const images = [];
+        for (let i = 1; i <= frameCount; i++) {
+            let newImg = new Image();
+            newImg.src = `${frameSrc}${isPortrait ? "m-":""}${(i).toString().padStart(2, '0')}.webp`;
+            images.push(newImg);
+        };
+        return images;
+    }
+  
+    function drawCenteredImage(ctx, img,logicWidth,logicHeight) {
+        const imgWidth = img.naturalWidth;
+        const imgHeight = img.naturalHeight;
+        const widthScale = logicWidth / imgWidth;
+        let targetWidth = imgWidth * widthScale;
+        let targetHeight = imgHeight * widthScale;
+        ctx.clearRect(0, 0, targetWidth, targetHeight)
+        ctx.drawImage(
+            img,
+            0, 0, img.naturalWidth, img.naturalHeight,
+            0, 0, targetWidth, targetHeight
+        );
+    }
+    function rpx(lg, xs = lg) {
+        let px = lg === xs ? lg : isPortrait ? xs : lg;
+        return (px / (isPortrait ? 720 : 1920)) * windowWidth;
+    }
+    function rpxp(lg, pad, xs) {
+        let windowW = 1920;
+        let px = lg;
+        if (isPortraitTablet) {
+            windowW = 1400;
+            px = pad
+        } else if (isPortrait) {
+            px = xs;
+            windowW = 720;
+        }
+        return (px / windowW) * windowWidth;
+    }
+    const Helper = {
+        init() {
+            this.fancyboxVideo()
+            this.pushToDataLayer()
+            this.footnotes()
+        },
+        fancyboxVideo() {
+            $('.player-button').on('click', function(event) {
+                event.preventDefault()
+                event.stopPropagation()
+                $(this).initH5player({path: '', target: 'fancybox', autostart: true, beforeShow: '', afterClose: ''})
+            })
+        },
+        pushToDataLayer() {
+            const elements = main.querySelectorAll('[data-ga-event]')
+            elements.forEach(element => {
+                element.addEventListener('click', () => {
+                    const data = {}
+                    for (const {name, value} of element.attributes) {
+                        if (name.startsWith('data-ga-')) {
+                            const key = name.slice(8).replace(/-(\w)/g, (_, k) => k.toUpperCase())
+                            data[key] = value
+                        }
+                    }
+                    dataLayer.push(data)
+                })
+            })
+        },
+        footnotes() {
+            const section = main.querySelector('.section-footnote')
+            const lang = document.documentElement.lang.toLowerCase()
+            const space = lang.startsWith('zh') || lang.startsWith('ja') ? '' : '&nbsp;'
+            const lis = section.querySelectorAll('li')
+            lis.forEach(li => li.id && li.insertAdjacentHTML('beforeend', `${space}<i></i>`))
+ 
+            let startY = 0
+            let swiperActiveVideo
+            main.addEventListener('click', event => {
+                event.stopPropagation()
+                const target = event.target
+                const prevFootnote = section.querySelector('li.current')
+ 
+                if (target.tagName === 'I' && target.parentElement.tagName === 'LI') {
+                    U.smoothScrollTo(startY, 0, 800, () => {
+                        if (!Support.inlineVideo) return
+                        if (swiperActiveVideo && !swiperActiveVideo.parentNode.classList.contains('ended')) {
+                            swiperActiveVideo.safePlay()
+                            swiperActiveVideo = null
+                        }
+                    })
+                    prevFootnote && prevFootnote.classList.remove('current')
+                }
+ 
+                if (!target.hasAttribute('data-footnote')) return
+ 
+                startY = window.scrollY
+                
+                const parentSwiperEl = target && target.closest('.swiper')
+ 
+                if (parentSwiperEl) {
+                    const swiper = parentSwiperEl.swiper
+                    if (!swiper) return
+                    swiper.autoplay.stop()
+                    if (!Support.inlineVideo) return
+                    swiperActiveVideo = parentSwiperEl.querySelector('.swiper-slide-active video')
+                    swiperActiveVideo && swiperActiveVideo.safePause()
+                }
+ 
+                const currentFootnote = section.querySelector(`#footnote-${target.dataset.footnote}`)
+                U.smoothScrollTo(currentFootnote, 200)
+                prevFootnote && prevFootnote.classList.remove('current')
+                currentFootnote.classList.add('current')
+            })
+        },
+    }
+
+    const Page = {
+        init() {
+            this.title()
+            this.highlights()
+            this.design()
+            this.color()
+            this.positioningBg()
+            this.positioning()
+            this.photograph()
+            this.realTime()
+            this.wideAngle()
+            this.meetime()
+            this.videoCard()
+            this.health()
+            this.ability()
+            this.configure()
+            // this.sendGA()
+        },
+        title(){
+            const titles = main.querySelectorAll('.copy-title')
+            titles.forEach((title, index) => {
+                const text = title.querySelector('.title')
+                var split = new SplitText([text], {
+                    type: "lines"
+                });
+            })
+            
+        },
+        highlights() {
+            const section = main.querySelector('.section-highlights')
+            const swiperEl = section.querySelector('.swiper')
+            const slides = swiperEl.querySelectorAll('.swiper-slide')
+            const prev = section.querySelector('.arrownav-prev')
+            const next = section.querySelector('.arrownav-next')
+            const dotNavList = section.querySelector('.dotnav-list')
+
+            slides.forEach(slide => {
+                const caption = slide.querySelector('.caption')
+                if (!caption) return
+                caption.setAttribute('data-swiper-parallax-opacity', 0)
+                caption.setAttribute('data-swiper-parallax-x', Math.floor(U.rpx(-200, -100)))
+            })
+
+            const mySwiper = new Swiper(swiperEl, {
+                speed: isPortrait ? 600 : 800,
+                spaceBetween: U.rpx(24, 32),
+                slideToClickedSlide: true,
+                watchSlidesProgress: true,
+                parallax: true,
+                resistanceRatio: 0.6,
+                mousewheel: {forceToAxis: true, thresholdDelta: 10},
+                a11y: { enabled: false },
+                noSwipingSelector: isPortrait ? '' : '.caption',
+                navigation: {
+                    prevEl: prev,
+                    nextEl: next,
+                    disabledClass: 'arrownav-disabled'
+                },
+                pagination: {
+                    el: dotNavList,
+                    bulletElement: 'li',
+                    bulletClass: 'dotnav-item',
+                    bulletActiveClass: 'current',
+                    clickable: true
+                }
+            })
+
+            const autoplayTrigger = section.querySelector('.autoplay-trigger')
+            const autoplayScene = new ScrollMagic.Scene({triggerElement: autoplayTrigger, triggerHook: 1})
+                .on('enter', () => {
+                    mySwiper.params.autoplay.delay = 4000
+                    mySwiper.params.autoplay.stopOnLastSlide = true
+                    mySwiper.params.autoplay.disableOnInteraction = true
+                    mySwiper.autoplay.start()
+                    controller.removeScene(autoplayScene)
+                }).addTo(controller)
+        },
+        design(){
+            const section = main.querySelector('.section-design')
+            const designContent = section.querySelector('.design-content')
+            const copy = designContent.querySelector('.copy')
+            if (!isPortrait) {
+                var designTitleAnimation = new ScrollMagic.Scene({triggerElement: section, triggerHook: .6})
+                .on("start", function (e) {
+                    if(e.scrollDirection === "FORWARD"){
+                        section.classList.add("active1");
+                    }else{
+                        section.classList.remove("active1");
+                    }
+                })
+                .addTo(controller)
+                var designTitleAnimation1 = new ScrollMagic.Scene({triggerElement: copy, triggerHook: .8})
+                .on("start", function (e) {
+                    if(e.scrollDirection === "FORWARD"){
+                        section.classList.add("active");
+                    }else{
+                        section.classList.remove("active");
+                    }
+                })
+                .addTo(controller)
+                var designAnimation = new ScrollMagic.Scene({triggerElement: section, triggerHook: .4})
+                .on("start", function (e) {
+                    if(e.scrollDirection === "FORWARD"){
+                        section.classList.add("animate1");
+                    }else{
+                        section.classList.remove("animate1");
+                    }
+                })
+                .addTo(controller)
+                var designAnimation1 = new ScrollMagic.Scene({triggerElement: copy, triggerHook: .6})
+                .on("start", function (e) {
+                    if(e.scrollDirection === "FORWARD"){
+                        section.classList.add("animate");
+                    }else{
+                        section.classList.remove("animate");
+                    }
+                })
+                .addTo(controller)
+            } else {
+            }
+        },
+        color(){
+            const section = main.querySelector('.section-color')
+            const swiper = section.querySelector('.swiper1')
+            const swiperP = section.querySelector('.swiper2')
+            const swiperColors = section.querySelectorAll('.swiper-color')
+            const control = section.querySelector('.controls-container')
+            const swiperB = section.querySelector('.swiper3')
+            const prev = control.querySelector('.arrownav-prev')
+            const next = control.querySelector('.arrownav-next')
+            const tabNavContent = section.querySelector('.tabnav-content')
+            const tabNavList = tabNavContent.querySelector('.tabnav-list')
+            const tabNavItems = tabNavList.querySelectorAll('.tabnav-item')
+            const tabNavItemsArray = Array.prototype.slice.call(tabNavItems)
+            const stackList = tabNavContent.querySelector('.stack-list')
+            const stackItems = stackList.querySelectorAll('.stack-item')
+            const mySwiper = new Swiper(swiper, {
+                effect: 'fade',
+                speed: isPortrait ? 400 : 600,
+                slideToClickedSlide: true,
+                watchSlidesProgress: true,
+                parallax: true,
+                allowTouchMove: false,
+                resistanceRatio: 0.6,
+                a11y: { enabled: false },
+                on: {
+                    slideChange: function() {
+                        const realIndex = this.realIndex
+                        tabNavItems.forEach((tabNavItem, index) => tabNavItem.classList.toggle('current', index === realIndex))
+                        stackItems.forEach((stackItem, index) => stackItem.classList.toggle('current', index === realIndex))
+                        swiperColors.forEach((swiperColor, index) => swiperColor.classList.toggle('current', index === realIndex))
+                    },
+                }
+            })
+            if(isPortrait){
+                const mySwiperP = new Swiper(swiperP, {
+                    speed: isPortrait ? 600 : 800,
+                    slidesPerView: 'auto',
+                    spaceBetween: U.rpx(24, 32),
+                    slideToClickedSlide: true,
+                    watchSlidesProgress: true,
+                    parallax: true,
+                    resistanceRatio: 0.6,
+                    mousewheel: {forceToAxis: true, thresholdDelta: 10},
+                    a11y: { enabled: false },
+                    navigation: {
+                        prevEl: prev,
+                        nextEl: next,
+                        disabledClass: 'arrownav-disabled'
+                    },
+                })
+                const mySwiperB = new Swiper(swiperB, {
+                    speed: isPortrait ? 600 : 800,
+                    slidesPerView: 'auto',
+                    spaceBetween: U.rpx(24, 32),
+                    slideToClickedSlide: true,
+                    watchSlidesProgress: true,
+                    parallax: true,
+                    resistanceRatio: 0.6,
+                    mousewheel: {forceToAxis: true, thresholdDelta: 10},
+                    a11y: { enabled: false },
+                })
+                mySwiperP.controller.control = mySwiperB;
+                mySwiperB.controller.control = mySwiperP;
+            }
+            tabNavItems.forEach((tabNavItem, index) => {
+                tabNavItem.addEventListener('click', () => {
+                    mySwiper.slideTo(index)
+                })
+            })
+            var textWidth = 0
+            $('#dora-base .section-color .stack-item').each(function(){
+                if($(this).width() > textWidth){
+                    textWidth = $(this).width()
+                }
+            })
+            stackList.style.width = textWidth + 'px';
+            if(!isPortrait){
+                var colorAnimation = new ScrollMagic.Scene({triggerElement: section, triggerHook: .5})
+                .on("start", function (e) {
+                    if(e.scrollDirection === "FORWARD"){
+                        section.classList.add("active");
+                    }else{
+                        section.classList.remove("active");
+                    }
+                })
+                .addTo(controller)
+            }
+        },
+        positioningBg(){
+            const section = main.querySelector('.dora-positioning')
+            var titleHeight = section.querySelector('.copy-title').offsetHeight
+            
+            if(isPortrait){
+                section.style.setProperty('--title-height', titleHeight + 'px')
+            }
+        },
+        positioning(){
+            const section = main.querySelector('.section-positioning')
+            const content = section.querySelector('.positioning-content')
+            const trigger = section.querySelector('.pic-content')
+            if(!isPortrait){
+                var memoryAnimation = new ScrollMagic.Scene({triggerElement: trigger, triggerHook: .1})
+                .on("start", function (e) {
+                    if(e.scrollDirection === "FORWARD"){
+                        content.classList.add("animate");
+                    }else{
+                        content.classList.remove("animate");
+                    }
+                })
+                .addTo(controller)
+            }
+        },
+        realTime () {
+            const section = document.querySelector(".section-real-time");
+            const realTimeContent = section.querySelector(".real-time-content")
+            const s18SwiperEle = section.querySelector(".swiper")
+            const swiperWrapper = section.querySelector(".swiper-wrapper")
+            const textContainer = section.querySelector(".copys")
+            const textItems = section.querySelectorAll(".text-item")
+            const clickItems = section.querySelectorAll(".text-item .h3")
+            const sec18Texts = section.querySelectorAll(".text-item .desc");
+            const sec18Bar = section.querySelector(".line-indicator");
+            const title = section.querySelector(".h2");
+            const copy = section.querySelector(".copy-content");
+            
+            
+            if (!isPortrait) {
+                if(s18SwiperEle.clientHeight < copy.clientHeight){
+                    realTimeContent.classList.add('active')
+                }
+                const textHeight = [];
+                const barHeight = [];
+                textItems.forEach(function (item, index) {
+                    barHeight.push(item.clientHeight)
+                    sec18Bar.style.setProperty('height', barHeight[0] + 'px');
+                })
+                sec18Bar.style.setProperty('--s18-top', "0px");
+
+                sec18Texts.forEach(function (item, index) {
+                    textHeight.push(item.clientHeight)
+                    item.style.setProperty('height', "0px");
+                })
+                sec18Texts[0].style.setProperty('height', textHeight[0] + 'px');
+
+                const titHeight = []
+                const titEls = document.querySelectorAll(".section-real-time .text-item .h3");
+                titEls.forEach(function (item) {
+                    titHeight.push(item.clientHeight)
+                })
+                const oneH3Height = titHeight[0]
+
+                const s18Swiper = new Swiper(s18SwiperEle, {
+                speed: 600,
+                effect: "fade",
+                mousewheel: {forceToAxis: true, thresholdDelta: 10},
+                fadeEffect: {
+                    crossFade: true,
+                },
+                a11y: { enabled: false },
+                on: {
+                    slideChange: function () {
+                        let index = this.activeIndex;
+                        textContainer.setAttribute("data-index", index);
+
+                        textItems.forEach(function (textitem) {
+                            textitem.classList.remove("current")
+                        })
+
+                        textItems[index].classList.add('current')
+
+                        sec18Texts.forEach(function (item) {
+                            item.style.setProperty('height', "0px");
+                        })
+
+                        const activeHeight = textHeight[index];
+                        sec18Texts[index].style.setProperty('height', activeHeight + 'px');
+                        var pHeight = 0.78125 / 100 * windowWidth
+                        var pTop = 2.1875 / 100 * windowWidth
+                        if(index == 0){
+                            pHeight = 0
+                            pTop = 0
+                        }
+                        const itemheight = barHeight[index];
+                        sec18Bar.style.setProperty('height', itemheight + pHeight + 'px');
+                        
+                        const currentTop = index * oneH3Height + index * pTop
+                        sec18Bar.style.setProperty('--s18-top', `${currentTop}px`);
+                        
+                    },
+                }
+                })
+                s18Swiper.autoplay.stop();
+                
+                clickItems.forEach(function (tabitem, index) {
+                    tabitem.addEventListener("click", function () {
+                        s18Swiper.slideTo(index);
+                    });
+                })
+            } else {
+                textItems.forEach(function (textitem) {
+                    textitem.classList.remove("unfold")
+                    textitem.classList.remove("fold")
+                })
+                let linePagPos = [];
+                let lineSwitch = section.querySelector(".line-mask-mob");
+                let linePaginationBox = section.querySelector(".line-pagination-box-mob");
+                let linePaginations = section.querySelector(".line-paginations-mob");
+                let linePaginationItem = linePaginations.querySelectorAll(".pagination-item");
+                let lineIndicator = section.querySelector(".line-indicator-mob");
+
+                let screenWidth = document.body.clientWidth;
+                let screenWidthHalf = screenWidth / 2;
+                let linePaginationsWidth = linePaginationBox.scrollWidth;
+                let maxScroll = linePaginationsWidth - screenWidth;
+                let isScroll = linePaginationsWidth > screenWidth;
+                
+                isScroll && lineSwitch.classList.add("is-scroll");
+
+                linePaginationItem.forEach(function (item, index) {
+                    linePagPos[index] = { width: item.clientWidth, left: item.offsetLeft, height: item.clientHeight };
+                });
+                
+                lineIndicator.style.setProperty("--s18line-lineWidth", linePagPos[0].width + "px");
+                lineIndicator.style.setProperty("--s18line-lineOffset", linePagPos[0].left + "px");
+                section.style.setProperty("--title-height", title.clientHeight + "px");
+                
+                const s18Swiper = new Swiper(s18SwiperEle, {
+                speed: 400,
+                effect: "fade",
+                slidesPerView: "auto",
+                mousewheel: {forceToAxis: true, thresholdDelta: 10},
+                fadeEffect: {
+                    crossFade: true,
+                },
+                a11y: { enabled: false },
+                on: {
+                    slideChange: function () {
+                        let index = this.activeIndex;
+                        linePaginations.querySelector(".current").classList.remove("current");
+                        linePaginationItem[index].classList.add("current");
+
+                        textItems.forEach(function (textitem) {
+                            textitem.classList.remove("current")
+                        })
+                        textItems[index].classList.add('current')
+
+                        lineIndicator.style.setProperty("--s18line-lineWidth", linePagPos[this.activeIndex].width + "px");
+                        lineIndicator.style.setProperty("--s18line-lineOffset", linePagPos[this.activeIndex].left + "px");
+                        
+                        if (isScroll) {
+                            let paginationCenter = linePagPos[index].left + linePagPos[index].width / 2 + linePaginations.offsetLeft;
+                            let scrollLeft = paginationCenter > screenWidthHalf ? Math.min(paginationCenter - screenWidthHalf, maxScroll) : 0;
+                            gsap.to(".section-real-time .line-mask-mob", { scrollLeft: scrollLeft, duration: 0.4, ease: "power1.out" });
+                        }
+                    },
+                    resize: function () {
+                        linePaginationItem.forEach(function (item, index) {
+                            linePagPos[index] = { width: item.clientWidth, left: item.offsetLeft };
+                        });
+                        lineIndicator.style.setProperty("--s18line-lineWidth", linePagPos[this.activeIndex].width + "px");
+                        lineIndicator.style.setProperty("--s18line-lineOffset", linePagPos[this.activeIndex].left + "px");
+                    },
+                }
+                })
+                linePaginationItem.forEach(function (tabitem, index) {
+                    tabitem.addEventListener("click", function () {
+                        s18Swiper.slideTo(index);
+                    });
+                });
+            }
+        },
+        wideAngle(){
+            const section = main.querySelector('.section-wide-angle')
+            if(!isPortrait){
+                var memoryAnimation = new ScrollMagic.Scene({triggerElement: section, triggerHook: .2})
+                .on("start", function (e) {
+                    if(e.scrollDirection === "FORWARD"){
+                        section.classList.add("active");
+                    }else{
+                        section.classList.remove("active");
+                    }
+                })
+                .addTo(controller)
+            }
+        },
+        photograph(){
+            const section = main.querySelector('.section-photograph')
+            const swiper = section.querySelector('.swiper')
+            const prev = section.querySelector('.arrownav-prev')
+            const next = section.querySelector('.arrownav-next')
+            const pagination = section.querySelector('.photograph-pagination')
+            const tabNavContent = section.querySelector('.tabnav-content')
+            const stackList = tabNavContent.querySelector('.stack-list')
+            const stackItems = stackList.querySelectorAll('.stack-item')
+            if(isPortrait){
+                var mySwiper = new Swiper(swiper, {
+                    speed: isPortrait ? 600 : 800,
+                    spaceBetween: U.rpx(24, 32),
+                    slideToClickedSlide: true,
+                    watchSlidesProgress: true,
+                    slidesPerView: 'auto',
+                    centeredSlides: true,
+                    loop: true,
+                    loopedSlides: 6,
+                    loopAdditionalSlides: 2,
+                    mousewheel: {forceToAxis: true, thresholdDelta: 10},
+                    a11y: { enabled: false },
+                    navigation: {
+                        nextEl: next,
+                        prevEl: prev,
+                    },
+                    pagination: {
+                        el: pagination,
+                        type: "fraction",
+                    },
+                    on: {
+                        slideChange: function() {
+                            const realIndex = this.realIndex
+                            stackItems.forEach((stackItem, index) => stackItem.classList.toggle('current', index === realIndex))
+                        },
+                    }
+                })
+            }else{
+                var mySwiper = new Swiper(swiper, {
+                    speed: isPortrait ? 600 : 800,
+                    watchSlidesProgress: true,
+                    slidesPerView: 'auto',
+                    centeredSlides: true,
+                    loop: true,
+                    loopedSlides: 6,
+                    loopAdditionalSlides: 2,
+                    allowTouchMove: false,
+                    mousewheel: {forceToAxis: true, thresholdDelta: 10},
+                    a11y: { enabled: false },
+                    effect: isPortraitTablet ? 'fade' : 'slide',
+                    fadeEffect: {
+                        crossFade: true,
+                    },
+                    navigation: {
+                        nextEl: next,
+                        prevEl: prev,
+                    },
+                    pagination: {
+                        el: pagination,
+                        type: "fraction",
+                    },
+                    on: {
+                        slideChange: function() {
+                            const realIndex = this.realIndex
+                            stackItems.forEach((stackItem, index) => stackItem.classList.toggle('current', index === realIndex))
+                        },
+                        progress: function (progress) {
+                            if(!isPortrait){
+                                for (let i = 0; i < this.slides.length; i++) {
+                                    var slide = this.slides.eq(i);
+                                    var slideProgress = this.slides[i].progress;
+                                    // if (Math.abs(slideProgress) > 2.1) {
+                                    //     slide.find('.slide-bg').css('opacity', 0);
+                                    // }else{
+                                    //     slide.find('.slide-bg').css('opacity', 1);
+                                    // }
+                                    // if (slideProgress > 2.1) {
+                                    //     let _width = rpxp(303, 303, 318) + "px";
+                                    //     let _height = rpxp(458, 458, 599) + "px";
+                                    //     let _x = rpxp(1640, 2430, 1000) + "px";
+                                    //     let _y = rpxp(-73) + "px";
+                                    //     slide.find(".slide-bg")[0].style.width = _width;
+                                    //     slide.find(".slide-bg")[0].style.height = _height;
+                                    //     slide.find(".slide-bg")[0].style.transform = `translate(${_x},${_y}) rotateY(30deg)`;
+                                    // } else if (slideProgress > 1.1) {
+                                    //     let _width = rpxp(375, 375, 318) + "px";
+                                    //     let _height = rpxp(500, 500, 599) + "px";
+                                    //     let _x = rpxp(1034, 1558, 580) + "px";
+                                    //     let _y = rpxp(-56, -56, -133) + "px";
+                                    //     slide.find(".slide-bg")[0].style.width = _width;
+                                    //     slide.find(".slide-bg")[0].style.height = _height;
+                                    //     slide.find(".slide-bg")[0].style.transform = `translate(${_x},${_y}) rotateY(34deg)`;
+                                    // } else if (slideProgress <= 1.1 && slideProgress > 0.1) {
+                                    //     let _width = rpxp(360, 403, 318) + "px";
+                                    //     let _height = rpxp(550, 550, 599) + "px";
+                                    //     let _x = rpxp(484, 784, 299) + "px";
+                                    //     let _y = rpxp(-25, -62, -68) + "px";
+                                    //     slide.find(".slide-bg")[0].style.width = _width;
+                                    //     slide.find(".slide-bg")[0].style.height = _height;
+                                    //     slide.find(".slide-bg")[0].style.transform = `translate(${_x},${_y}) rotateY(40deg)`;
+                                    // } else if (slideProgress > -0.1 && slideProgress < 0.1) {
+                                    //     let _width = rpxp(800, 1100, 556) + "px";
+                                    //     let _height = rpxp(600, 680, 740) + "px";
+                                    //     slide.find(".slide-bg")[0].style.width = _width;
+                                    //     slide.find(".slide-bg")[0].style.height = _height;
+                                    //     slide.find(".slide-bg")[0].style.transform = `translate(0,0) rotateY(0deg)`;
+                                    // } else if (slideProgress >= -1.1 && slideProgress < -0.1) {
+                                    //     let _width = rpxp(360, 403, 318) + "px";
+                                    //     let _height = rpxp(550, 550, 599) + "px";
+                                    //     let _x = rpxp(-36, -90, -62) + "px";
+                                    //     let _y = rpxp(-25, -62, -68) + "px";
+                                    //     slide.find(".slide-bg")[0].style.width = _width;
+                                    //     slide.find(".slide-bg")[0].style.height = _height;
+                                    //     slide.find(".slide-bg")[0].style.transform = `translate(${_x},${_y}) rotateY(-40deg)`;
+                                    // } else if (slideProgress < -1.1 && slideProgress >= -2.1) {
+                                    //     let _width = rpxp(375, 375, 318) + "px";
+                                    //     let _height = rpxp(500, 500, 599) + "px";
+                                    //     let _x = rpxp(-600, -900, -400) + "px";
+                                    //     let _y = rpxp(-56, -56, -68) + "px";
+                                    //     slide.find(".slide-bg")[0].style.width = _width;
+                                    //     slide.find(".slide-bg")[0].style.height = _height;
+                                    //     slide.find(".slide-bg")[0].style.transform = `translate(${_x},${_y}) rotateY(-34deg)`;
+                                    // } else if (slideProgress < -2.1) {
+                                    //     let _width = rpxp(303, 303, 318) + "px";
+                                    //     let _height = rpxp(458, 458, 599) + "px";
+                                    //     let _x = rpxp(-1140, -1700, -1000) + "px";
+                                    //     let _y = rpxp(-37) + "px";
+                                    //     slide.find(".slide-bg")[0].style.width = _width;
+                                    //     slide.find(".slide-bg")[0].style.height = _height;
+                                    //     slide.find(".slide-bg")[0].style.transform = `translate(${_x},${_y}) rotateY(-30deg)`;
+                                    // }
+                                    if (Math.abs(slideProgress) > 1.1) {
+                                        slide.find('.slide-bg').css('opacity', 0);
+                                    }else{
+                                        slide.find('.slide-bg').css('opacity', 1);
+                                    }
+                                    if (slideProgress > 1.1) {
+                                        let _width = rpxp(375, 375, 318) + "px";
+                                        let _height = rpxp(500, 500, 599) + "px";
+                                        let _x = rpxp(1034, 1558, 580) + "px";
+                                        let _y = rpxp(-56, -56, -133) + "px";
+                                        slide.find(".slide-bg")[0].style.width = _width;
+                                        slide.find(".slide-bg")[0].style.height = _height;
+                                        slide.find(".slide-bg")[0].style.transform = `translate(${_x},${_y}) rotateY(34deg)`;
+                                    } else if (slideProgress <= 1.1 && slideProgress > 0.1) {
+                                        let _width = rpxp(360, 403, 318) + "px";
+                                        let _height = rpxp(550, 550, 599) + "px";
+                                        let _x = rpxp(484, 784, 299) + "px";
+                                        let _y = rpxp(-25, -62, -68) + "px";
+                                        slide.find(".slide-bg")[0].style.width = _width;
+                                        slide.find(".slide-bg")[0].style.height = _height;
+                                        slide.find(".slide-bg")[0].style.transform = `translate(${_x},${_y}) rotateY(40deg)`;
+                                    } else if (slideProgress > -0.1 && slideProgress < 0.1) {
+                                        let _width = rpxp(800, 1100, 556) + "px";
+                                        let _height = rpxp(600, 680, 740) + "px";
+                                        slide.find(".slide-bg")[0].style.width = _width;
+                                        slide.find(".slide-bg")[0].style.height = _height;
+                                        slide.find(".slide-bg")[0].style.transform = `translate(0,0) rotateY(0deg)`;
+                                    } else if (slideProgress >= -1.1 && slideProgress < -0.1) {
+                                        let _width = rpxp(360, 403, 318) + "px";
+                                        let _height = rpxp(550, 550, 599) + "px";
+                                        let _x = rpxp(-36, -90, -62) + "px";
+                                        let _y = rpxp(-25, -62, -68) + "px";
+                                        slide.find(".slide-bg")[0].style.width = _width;
+                                        slide.find(".slide-bg")[0].style.height = _height;
+                                        slide.find(".slide-bg")[0].style.transform = `translate(${_x},${_y}) rotateY(-40deg)`;
+                                    } else if (slideProgress < -1.1 && slideProgress >= -2.1) {
+                                        let _width = rpxp(375, 375, 318) + "px";
+                                        let _height = rpxp(500, 500, 599) + "px";
+                                        let _x = rpxp(-600, -900, -400) + "px";
+                                        let _y = rpxp(-56, -56, -68) + "px";
+                                        slide.find(".slide-bg")[0].style.width = _width;
+                                        slide.find(".slide-bg")[0].style.height = _height;
+                                        slide.find(".slide-bg")[0].style.transform = `translate(${_x},${_y}) rotateY(-34deg)`;
+                                    }
+                                }
+                            }
+                        },
+                        setTransition: function (swiper, transition) {
+                            for (var i = 0; i < this.slides.length; i++) {
+                                var slide = this.slides.eq(i)
+                                slide.transition(transition);
+                                slide.find('.slide-bg').transition(transition);
+                                slide.find('.pic').transition(transition);
+                            }
+                        }
+                    }
+                })
+            }
+            
+        },
+        meetime(){
+            const section = main.querySelector('.section-meetime')
+            var memoryAnimation = new ScrollMagic.Scene({triggerElement: section, triggerHook: .2})
+                .on("start", function (e) {
+                    section.classList.add("active");
+                })
+                .addTo(controller)
+        },
+        videoCard() {
+            const section = main.querySelectorAll('.section-video-card')
+            section.forEach(section => {
+                const swiperEl = section.querySelector('.swiper')
+                const slides = swiperEl.querySelectorAll('.swiper-slide')
+                const prev = section.querySelector('.arrownav-prev')
+                const next = section.querySelector('.arrownav-next')
+                const videoContainers = [...slides].map(slide => slide.querySelector('.video-container') || null)
+                const inlineVideos = videoContainers.map(container => container ? container.querySelector('.inline-video') : null)
+ 
+                let currentPlayingIndex = 0
+                let maxPlayedIndex = 0
+                let playOffset = 0
+                let currentSlideIndex = 0
+                let clickedSlideIndex = 0
+                let isButtonInCenter = true
+                let playNextTimeout = null
+ 
+                const playNextVideo = () => {
+                    const nextSlide = swiperEl.querySelector('.swiper-slide-next')
+                    const nextVideo = nextSlide.querySelector('.inline-video')
+                    const isNextVideoPlayed = nextSlide.querySelector('video.played')
+ 
+                    if (!nextVideo || isNextVideoPlayed) return
+ 
+                    playNextTimeout = setTimeout(() => {
+                        nextVideo.safePlay()
+                        currentPlayingIndex++
+                        playOffset = 1
+                    }, 800)
+                }
+ 
+                const mySwiper = new Swiper(swiperEl, {
+                    speed: isPortrait ? 600 : 800,
+                    slidesPerView: 'auto',
+                    slideToClickedSlide: true,
+                    spaceBetween: U.rpx(24, 32),
+                    resistanceRatio: 0.6,
+                    parallax: Viewport.isXS,
+                    noSwipingSelector: Support.hover ? '.slide-content, .play-pause-button' : '',
+                    mousewheel: {forceToAxis: true, thresholdDelta: 10},
+                    watchSlidesProgress: true,
+                    a11y: {enabled: false},
+                    navigation: {
+                        prevEl: prev,
+                        nextEl: next,
+                        disabledClass: 'arrownav-disabled',
+                    },
+                    on: {
+                        init: function() {
+                            if (Viewport.isXS || !Support.inlineVideo) return
+ 
+                            const firstVideo = slides[0].querySelector('.inline-video')
+                            if (firstVideo) firstVideo.addEventListener('ended', playNextVideo, {once: true})
+                        },
+                        transitionStart: function() {
+                            currentSlideIndex = this.activeIndex
+ 
+                            if (!Support.inlineVideo) return
+ 
+                            clearTimeout(playNextTimeout)
+ 
+                            const prevVideo = inlineVideos[this.previousIndex + playOffset]
+                            const playingVideo = inlineVideos[currentPlayingIndex]
+ 
+                            if (prevVideo) {
+                                prevVideo.safePause()
+                                prevVideo.removeEventListener('ended', playNextVideo)
+                            }
+ 
+                            if (playingVideo) playingVideo.safePause()
+                        },
+                        transitionEnd: function() {
+                            swiperEl.classList.remove('swiper-touched')
+ 
+                            if (!Support.inlineVideo) return
+ 
+                            if (!isButtonInCenter) {
+                                const activeVideo = inlineVideos[this.activeIndex]
+                                activeVideo.ended && (activeVideo.currentTime = 0)
+                                activeVideo.safePlay()
+                                isButtonInCenter = true
+                            }
+ 
+                            if (this.activeIndex < maxPlayedIndex) return
+ 
+                            currentPlayingIndex = this.activeIndex + playOffset
+                            const currentVideo = inlineVideos[currentPlayingIndex]
+ 
+                            if (currentVideo && !currentVideo.classList.contains('played')) {
+                                currentVideo.safePlay()
+                                if (!Viewport.isXS) currentVideo.addEventListener('ended', playNextVideo, {once: true})
+                            }
+                        },
+                        sliderMove: function() {
+                            swiperEl.classList.add('swiper-touched')
+ 
+                            if (!Support.inlineVideo) return
+ 
+                            playOffset = 0
+                            const playingVideo = inlineVideos[currentPlayingIndex]
+ 
+                            if (playingVideo) playingVideo.safePause()
+                        },
+                    },
+                })
+ 
+                swiperEl.addEventListener('click', event => {
+                    const slide = event.target.closest('.swiper-slide')
+                    if (!slide) return
+ 
+                    const button = event.target.closest('.play-pause-button')
+                    const text = event.target.closest('.text-content')
+
+                    if (slide.classList.contains('swiper-slide-visible') || button || text) return
+ 
+                    clickedSlideIndex = [...slides].indexOf(slide)
+                    clickedSlideIndex > currentSlideIndex ? mySwiper.slideNext() : mySwiper.slidePrev()
+                    currentSlideIndex = clickedSlideIndex
+                })
+ 
+                videoContainers.forEach((container, index) => {
+                    if (!container) return
+ 
+                    const slide = container.closest('.swiper-slide')
+                    const video = container.querySelector('.inline-video')
+                    const playPauseButton = container.querySelector('.play-pause-button');
+ 
+                    ['play', 'pause', 'ended'].forEach(event => {
+                        video.addEventListener(event, () => {
+                            container.classList.remove('playing', 'paused', 'ended')
+                            const status = video.ended ? 'ended' : (video.paused ? 'paused' : 'playing')
+                            container.classList.add(status)
+                            if (event !== 'play') return
+                            maxPlayedIndex = Math.max(index, maxPlayedIndex)
+                            video.classList.add('played')
+                        })
+                    })
+ 
+                    playPauseButton.addEventListener('click', event => {
+                        event.preventDefault()
+                        isButtonInCenter = slide.classList.contains('swiper-slide-active') || slide.classList.contains('swiper-slide-next')
+ 
+                        currentPlayingIndex = index
+                        if (index > 0 && Viewport.isLG) playOffset = 1
+ 
+                        inlineVideos.forEach((v, i) => {
+                            if (i !== index) {
+                                v.removeEventListener('ended', playNextVideo)
+                                v.safePause()
+                            }
+                        })
+ 
+                        if (video.paused || video.ended) {
+                            if (isButtonInCenter) {
+                                video.ended && (video.currentTime = 0)
+                                video.safePlay()
+                            }
+                        } else {
+                            video.safePause()
+                        }
+                    })
+                })
+                section.classList.add('no-move')
+                new ScrollMagic.Scene({triggerElement: section, triggerHook: 0.75, offset: 0})
+                .on('enter', function() {
+                    section.classList.add('animated')
+                    setTimeout(()=>section.classList.remove('no-move'),1399)
+                }).addTo(controller)
+            })
+        },
+        health(){
+            const section = main.querySelector('.section-health')
+            const swiperEl = section.querySelector('.swiper')
+            const slides = swiperEl.querySelectorAll('.swiper-slide')
+            const tabNavContent = section.querySelector('.tabnav-content')
+            const tabNavContainer = tabNavContent.querySelector('.tabnav-container')
+            const tabNavWrapper = tabNavContent.querySelector('.tabnav-wrapper')
+            const tabNavList = tabNavContainer.querySelector('.tabnav-list')
+            const tabNavItems = tabNavList.querySelectorAll('.tabnav-item')
+            const stackList = tabNavContent.querySelector('.stack-list')
+            const stackItems = stackList.querySelectorAll('.stack-item')
+            const tabNavIndicator = tabNavContainer.querySelector('.tabnav-indicator')
+            const updateIndicator = index => {
+                const pageWidth = document.body.clientWidth
+                    const tabNavWrapperWidth = tabNavWrapper.scrollWidth
+                    const isScroll = tabNavWrapperWidth > pageWidth
+                    const itemLeft = tabNavItems[index].offsetLeft
+                    const itemWidth = tabNavItems[index].clientWidth
+                    tabNavWrapper.style.setProperty('--indicator-offset', itemLeft + 'px')
+                    tabNavWrapper.style.setProperty('--indicator-width', itemWidth + 'px')
+                    if (!isScroll) return
+                    tabNavContainer.classList.add('is-scroll')
+                    const pageCenter = pageWidth / 2
+                    const maxScroll = tabNavWrapperWidth - pageWidth
+                    const itemCenter = tabNavList.offsetLeft + itemLeft + itemWidth / 2
+                    const scrollLeft = itemCenter > pageCenter ? Math.min(itemCenter - pageCenter, maxScroll) : 0
+                    gsap.to(tabNavContainer, {scrollLeft: scrollLeft, duration: 0.5, ease: 'power2.out'})
+                
+            }
+            updateIndicator(0)
+
+            const mySwiper = new Swiper(swiperEl, {
+                speed: isPortrait ? 400 : 800,
+                effect: 'fade',
+                resistanceRatio: 0,
+                slidesPerView: 1.999,
+                watchSlidesProgress: true,
+                a11y: {enabled: false},
+                on: {
+                    slideChange: function() {
+                        const realIndex = this.realIndex
+                        tabNavItems.forEach((tabNavItem, index) => tabNavItem.classList.toggle('current', index === realIndex))
+                        stackItems.forEach((stackItem, index) => stackItem.classList.toggle('current', index === realIndex))
+                        updateIndicator(realIndex)
+                    },
+                    transitionStart: function() {
+                        if (!Support.inlineVideo) return
+                        const prevVideo = slides[this.previousIndex].querySelector('.inline-video')
+                        if (prevVideo) U.videoAction(prevVideo, 'pause')
+                    },
+                    transitionEnd: function() {
+                        if (!Support.inlineVideo) return
+                        const prevSlide = slides[this.previousIndex]
+                        const currentSlide = slides[this.realIndex]
+                        const prevVideo = prevSlide.querySelector('.inline-video')
+                        const currentVideo = currentSlide.querySelector('.inline-video')
+                        if (prevVideo) setTimeout(() => prevVideo.currentTime = 0, 300)
+                        if (currentVideo) U.videoAction(currentVideo, 'play')
+                    }
+                }
+            })
+
+            tabNavItems.forEach((item, index) => {
+                item.addEventListener('click', () => {
+                    mySwiper.slideTo(index)
+                })
+            })
+        },
+        ability(){
+            const section = main.querySelector('.section-ability')
+            if(!isPortrait){
+                var configureAnimation = new ScrollMagic.Scene({triggerElement: section, triggerHook: .6})
+                .on("start", function (e) {
+                    if(e.scrollDirection === "FORWARD"){
+                        section.classList.add("active");
+                    }else{
+                        section.classList.remove("active");
+                    }
+                })
+                .addTo(controller)
+                
+            }
+        },
+        configure(){
+            const section = main.querySelector('.section-configure')
+            if(!isPortrait){
+                var configureAnimation = new ScrollMagic.Scene({triggerElement: section, triggerHook: .6})
+                .on("start", function (e) {
+                    if(e.scrollDirection === "FORWARD"){
+                        section.classList.add("active");
+                    }else{
+                        section.classList.remove("active");
+                    }
+                })
+                .addTo(controller)
+                var configureAnimation1 = new ScrollMagic.Scene({triggerElement: section, triggerHook: .2})
+                .on("start", function (e) {
+                    if(e.scrollDirection === "FORWARD"){
+                        section.classList.add("animate");
+                    }else{
+                        section.classList.remove("animate");
+                    }
+                })
+                .addTo(controller)
+            }
+        },
+        sendGA() {
+            $('.buy-btn').click(function() {
+                var $bannername = $(this).data('bannername');
+                var $bannerposition = $(this).data('position');
+                window.dataLayer.push({
+                    'event': 'productDetailPopBtn',
+                    'bannerName': $bannername,
+                    'bannerPosition': $bannerposition,
+                });
+            })
+        },
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        Helper.init()
+        Page.init()
+        InlineMedia.init()
+    })
+
+    portrait.addEventListener('change', () => {
+        if (!html.classList.contains('fancybox-lock')) {
+            window.location.reload()
+        }
+    })
+
+    window.addEventListener('orientationchange', () => {
+        if (!html.classList.contains('fancybox-lock')) {
+            window.location.reload()
+        }
+    })
+})()

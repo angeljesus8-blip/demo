@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40" height="40" viewBox="0 0 40 40">
+  <defs>
+    <clipPath id="clip-path">
+      <rect id="矩形_34697" data-name="矩形 34697" width="40" height="40" transform="translate(966 895)" fill="#fff" stroke="#707070" stroke-width="1"/>
+    </clipPath>
+  </defs>
+  <g id="蒙版组_56060" data-name="蒙版组 56060" transform="translate(-966 -895)" clip-path="url(#clip-path)">
+    <path id="联合_8" data-name="联合 8" d="M-327.586,2487.213a2,2,0,0,1,0-2.829l7.071-7.071-7.071-7.071a2,2,0,0,1,0-2.829,2,2,0,0,1,2.829,0l8.485,8.485a2,2,0,0,1,0,2.829l-8.485,8.485a1.994,1.994,0,0,1-1.414.586A1.994,1.994,0,0,1-327.586,2487.213Z" transform="translate(1309 -1562)" fill="#fff"/>
+  </g>
+</svg>
